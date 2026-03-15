@@ -1,0 +1,28 @@
+{
+  "name": "@striderlabs/mcp-chargepoint",
+  "version": "1.0.0",
+  "description": "MCP connector for ChargePoint EV charging network",
+  "main": "dist/index.js",
+  "bin": {
+    "mcp-chargepoint": "dist/index.js"
+  },
+  "scripts": {
+    "build": "node esbuild.config.js",
+    "dev": "node esbuild.config.js --watch",
+    "prepublishOnly": "npm run build"
+  },
+  "keywords": ["mcp", "chargepoint", "ev", "charging", "electric-vehicle"],
+  "author": "Strider Labs",
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "esbuild": "^0.20.0",
+    "typescript": "^5.0.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
