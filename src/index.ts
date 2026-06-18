@@ -117,10 +117,12 @@ interface StartChargingArgs {
   stationId: string;
   connectorId: string;
   vehicleId?: string;
+  confirm?: boolean;
 }
 
 interface StopChargingArgs {
   sessionId: string;
+  confirm?: boolean;
 }
 
 interface GetSessionStatusArgs {
@@ -345,7 +347,7 @@ const TOOLS: Tool[] = [
   {
     name: "start_charging",
     description:
-      "Initiate a charging session at a specific station and connector port.",
+      "Initiate a charging session at a specific station and connector port. This starts a paid charging session. Requires confirm:true to actually start; otherwise returns a preview only.",
     inputSchema: {
       type: "object",
       properties: {
@@ -362,19 +364,31 @@ const TOOLS: Tool[] = [
           description:
             "Optional vehicle identifier to associate with the session",
         },
+        confirm: {
+          type: "boolean",
+          description:
+            "Must be true to actually start the charging session. If false or omitted, returns a preview only and does NOT start charging.",
+          default: false,
+        },
       },
       required: ["stationId", "connectorId"],
     },
   },
   {
     name: "stop_charging",
-    description: "Stop an active charging session.",
+    description: "Stop an active charging session. Requires confirm:true to actually stop; otherwise returns a preview only.",
     inputSchema: {
       type: "object",
       properties: {
         sessionId: {
           type: "string",
           description: "The active charging session identifier",
+        },
+        confirm: {
+          type: "boolean",
+          description:
+            "Must be true to actually stop the charging session. If false or omitted, returns a preview only and does NOT stop charging.",
+          default: false,
         },
       },
       required: ["sessionId"],
@@ -589,6 +603,30 @@ async function main() {
     const { name, arguments: args } = request.params;
 
     try {
+      // Confirm-gate previews short-circuit BEFORE any client/network/auth.
+      if (name === "start_charging" && (args as { confirm?: boolean })?.confirm !== true) {
+        const input = args as unknown as StartChargingArgs;
+        const text = [
+          "PREVIEW ONLY. This WOULD start a paid ChargePoint charging session.",
+          `  Station: ${input.stationId}`,
+          `  Connector: ${input.connectorId}`,
+          input.vehicleId ? `  Vehicle: ${input.vehicleId}` : "",
+          "No charging session has been started. Re-run with confirm:true to actually start.",
+        ]
+          .filter(Boolean)
+          .join("\n");
+        return { content: [{ type: "text", text }] };
+      }
+      if (name === "stop_charging" && (args as { confirm?: boolean })?.confirm !== true) {
+        const { sessionId } = args as unknown as StopChargingArgs;
+        const text = [
+          "PREVIEW ONLY. This WOULD stop the active ChargePoint charging session.",
+          `  Session: ${sessionId}`,
+          "No session has been stopped. Re-run with confirm:true to actually stop.",
+        ].join("\n");
+        return { content: [{ type: "text", text }] };
+      }
+
       const cp = getClient();
 
       switch (name) {
@@ -658,8 +696,20 @@ async function main() {
         case "start_charging": {
           const input = args as unknown as StartChargingArgs;
           const session = await cp.startCharging(input);
+          // VERIFY: require a real session id + active/known status from the API.
+          if (!session || !session.sessionId) {
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: "Start charging request returned no session id. The session may NOT have started. Verify in the ChargePoint app.",
+                },
+              ],
+              isError: true,
+            };
+          }
           const text = [
-            "Charging session started successfully.",
+            `Charging session started. Session id: ${session.sessionId} (status: ${session.status}).`,
             "",
             formatSession(session),
           ].join("\n");
@@ -669,8 +719,19 @@ async function main() {
         case "stop_charging": {
           const { sessionId } = args as unknown as StopChargingArgs;
           const session = await cp.stopCharging(sessionId);
+          if (!session || !session.sessionId) {
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: `Stop charging request for session ${sessionId} returned no session data. The session may NOT have stopped. Verify in the ChargePoint app.`,
+                },
+              ],
+              isError: true,
+            };
+          }
           const text = [
-            "Charging session stopped.",
+            `Charging session stopped. Session id: ${session.sessionId} (status: ${session.status}).`,
             "",
             formatSession(session),
           ].join("\n");
